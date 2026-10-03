@@ -1,1 +1,1 @@
-/home/anon/Swap/my-notes/portage-on-debian/etc/portage/custom_profile/
+custom_profile
