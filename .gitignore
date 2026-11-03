@@ -6,3 +6,4 @@ etc/environment.d/
 out/
 usr/
 var/
+aptly/
