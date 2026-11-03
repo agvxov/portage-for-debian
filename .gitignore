@@ -7,5 +7,6 @@ out/
 usr/
 var/
 aptly/
+*.deb
 # personal
 *.pub
