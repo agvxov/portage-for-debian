@@ -7,3 +7,5 @@ out/
 usr/
 var/
 aptly/
+# personal
+*.pub
