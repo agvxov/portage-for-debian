@@ -1,3 +1,9 @@
+# Portage on Debian
+
+This project builds Gentoo Portage packages
+on Debian derivatives
+and converts the results into `.deb` packages.
+
 # Plan
 * debian compiles portage packages, so the binary is debian/ubuntu compatible
 * a thin wrapper extracts and collets relevant metadata
@@ -21,7 +27,11 @@
 XXX
 ```
 
-## Notes
-* currently, the out dir is too polluted
-    + drwxrwxr-x 0/0               0 2026-10-03 17:43 ./var/cache/edb/dep/home/anon/Swap/my-notes/portage-on-debian/var/db/repos/gentoo/
-    + ./var/lib/gentoo/news/news-gentoo.unread
+## Bootstrap
+
+Run `./bootstrap.sh` from the project directory to prepare the build environment.
+
+The boostrap process:
+* installs required packages (system/ruby/etc)
+* checks out Portage (configured for Debian compatible exec)
+* initializes aptly and a signing key (feel free to replace with your own)

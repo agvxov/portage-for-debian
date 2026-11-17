@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+
+PROJECT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)"
+export GNUPGHOME="${PROJECT_DIR}/.env"
+
+cd -- "$PROJECT_DIR"
+exec aptly -config "${PROJECT_DIR}/aptly.conf" "$@"

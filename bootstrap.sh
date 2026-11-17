@@ -4,6 +4,7 @@ set -eu
 
 tool/apt-install.sh
 tool/gem-install.sh
+tool/init-aplty.sh
 
 if ! [[ -d portage/source/ ]]; then
     mkdir --parents portage
