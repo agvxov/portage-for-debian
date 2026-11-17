@@ -23,3 +23,12 @@ fpm \
   --description "Example package converted from Portage staging tree" \
   --package "./" \
   .
+
+# ---
+
+gpg --armor --export "david.kovacs.ext@siemens.com" > repo-signing-key.pub
+gpg --dearmor --output /etc/apt/keyrings/custom-repo.gpg repo-signing-key.pub
+
+aptly repo create --comment="Custom software distribution pool" --component="main" --distribution="resolute" my-repo
+aptly publish repo --gpg-key="david.kovacs.ext@siemens.com" --distribution="resolute" my-repo
+aptly -config="./aptly.conf" repo create --comment="Custom software distribution pool" --component="main" --distribution="resolute" my-repo

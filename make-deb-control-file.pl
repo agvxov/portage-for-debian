@@ -8,63 +8,133 @@ use Path::Tiny;
 # -------------------------------------------------------------------------
 # User Configuration
 # -------------------------------------------------------------------------
-my $description_postfix = ' (repackaged from Gentoo Portage)';
-my $debian_version      = '9999-1';
-my $architecture        = 'amd64';
-my $maintainer          = 'anon <anon@localhost>';
+my $maintainer = 'anon <anon@localhost>';
 
 # -------------------------------------------------------------------------
 # Main Logic
 # -------------------------------------------------------------------------
-sub generate_control ($target_path_raw) {
+sub target_package_info ($target_path_raw) {
     die "Usage: $0 <package-path> (e.g. ./app-text/tree/)\n" unless defined $target_path_raw;
 
     my $package_dir = path($target_path_raw);
     die "Target directory does not exist: $package_dir\n" unless $package_dir->is_dir;
 
-    # Normalize package name from path argument:
-    # 1. Strip leading relative dots and slashes
-    # 2. Strip trailing slashes
-    # 3. Substitute internal slashes with hyphens
     my $clean_path = $target_path_raw;
     $clean_path =~ s{^\./}{};
     $clean_path =~ s{^/+}{};
     $clean_path =~ s{/+$}{};
-    
-    my $package_name = $clean_path;
-    $package_name =~ s{/}{-}g;
-    $package_name = lc($package_name);
 
-    # Locate DESCRIPTION within Portage's VDB: var/db/pkg/*/*/DESCRIPTION
-    my $vdb_dir = $package_dir->child('var', 'db', 'pkg');
+    my @path_components = grep { length } split m{/+}, $clean_path;
+    my $target_name = pop @path_components;
+    my $target_category = pop @path_components;
+    die "Package path must end in <category>/<package>: $target_path_raw\n"
+        unless defined $target_name && defined $target_category;
+
+    return {
+        directory => $package_dir,
+        category => $target_category,
+        name => $target_name,
+        package_name => lc("$target_category-$target_name"),
+    };
+}
+
+sub read_package_field ($package_entry, $field) {
+    my $field_file = $package_entry->child($field);
+    return unless $field_file->is_file;
+
+    my $value = read_file($field_file->stringify);
+    $value =~ s/\s+\z//;
+    return $value;
+}
+
+sub find_vdb_package ($target) {
+    my $vdb_dir = $target->{directory}->child('var', 'db', 'pkg');
     die "Portage VDB directory not found: $vdb_dir\n" unless $vdb_dir->is_dir;
 
-    my $desc_file;
-    my $iter = $vdb_dir->iterator({ recurse => 1 });
-    while (my $file = $iter->()) {
-        if ($file->is_file && $file->basename eq 'DESCRIPTION') {
-            $desc_file = $file;
-            last;
-        }
+    my $category_dir = $vdb_dir->child($target->{category});
+    die "Package category not found in Portage VDB: $target->{category}\n"
+        unless $category_dir->is_dir;
+
+    my @package_entries;
+    my $entry_iter = $category_dir->iterator;
+    while (my $entry = $entry_iter->()) {
+        next unless $entry->is_dir;
+
+        my $category = read_package_field($entry, 'CATEGORY');
+        my $pf = read_package_field($entry, 'PF');
+        next unless defined $category && defined $pf;
+        next unless $category eq $target->{category};
+
+        my ($version) = $pf =~ /^\Q$target->{name}\E-(.+)$/;
+        next unless defined $version;
+
+        push @package_entries, { entry => $entry, version => $version };
     }
 
-    die "Could not find a valid DESCRIPTION file inside $vdb_dir\n" unless defined $desc_file;
+    die "Could not find $target->{category}/$target->{name} in Portage VDB\n"
+        unless @package_entries;
+    die "Multiple installed versions found for $target->{category}/$target->{name}\n"
+        unless @package_entries == 1;
 
-    # Slurp description and construct full text
-    my $desc_content = read_file($desc_file->stringify);
-    chomp($desc_content);
-    my $final_description = $desc_content . $description_postfix;
+    return $package_entries[0];
+}
 
-    # Assemble control content without heredocs
+sub debian_architecture ($chost) {
+    my $architecture_triplet = $chost;
+    $architecture_triplet =~ s/^([^-]+)-pc-(.+)$/$1-$2/;
+    open my $architecture_pipe, '-|', 'dpkg-architecture', "-t$architecture_triplet", '-qDEB_HOST_ARCH'
+        or die "Could not run dpkg-architecture: $!\n";
+    my $architecture = <$architecture_pipe>;
+    close $architecture_pipe
+        or die "Could not derive Debian architecture from CHOST '$chost'\n";
+    chomp $architecture if defined $architecture;
+    die "dpkg-architecture returned no architecture for CHOST '$chost'\n"
+        unless defined $architecture && length $architecture;
+
+    return $architecture;
+}
+
+sub read_package_metadata ($vdb_package, $target) {
+    my $package_entry = $vdb_package->{entry};
+    my $description = read_package_field($package_entry, 'DESCRIPTION');
+    die "DESCRIPTION not found for $target->{category}/$target->{name}\n"
+        unless defined $description;
+
+    my $chost = read_package_field($package_entry, 'CHOST');
+    die "CHOST not found for $target->{category}/$target->{name}\n" unless defined $chost;
+
+    my $compiler = read_package_field($package_entry, 'CC') // 'unknown';
+    my $cflags = read_package_field($package_entry, 'CFLAGS') // 'unknown';
+    my $useflags = read_package_field($package_entry, 'USE') // 'unknown';
+
+    my @dependencies;
+    for my $field (qw(DEPEND RDEPEND BDEPEND PDEPEND IDEPEND)) {
+        my $dependency = read_package_field($package_entry, $field);
+        push @dependencies, "$field=$dependency" if defined $dependency && length $dependency;
+    }
+
+    my $description_postfix = " (repackaged from Gentoo Portage; compiler: $compiler; CFLAGS: $cflags; USE: $useflags)";
+    return {
+        version => $vdb_package->{version} . '-1',
+        architecture => debian_architecture($chost),
+        description => $description . $description_postfix,
+        dependencies => \@dependencies,
+    };
+}
+
+sub generate_control ($target_path_raw) {
+    my $target = target_package_info($target_path_raw);
+    my $vdb_package = find_vdb_package($target);
+    my $metadata = read_package_metadata($vdb_package, $target);
+
     my @control_lines = (
-        "Package: "      . $package_name,
-        "Version: "      . $debian_version,
-        "Architecture: " . $architecture,
+        "Package: "      . $target->{package_name},
+        "Version: "      . $metadata->{version},
+        "Architecture: " . $metadata->{architecture},
         "Maintainer: "   . $maintainer,
-        "Description: "  . $final_description,
+        "Description: "  . $metadata->{description},
     );
 
-    # Stream resulting specification directly to STDERR as requested
     print STDERR join("\n", @control_lines), "\n";
 }
 
