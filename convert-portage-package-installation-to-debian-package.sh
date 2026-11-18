@@ -4,7 +4,7 @@ set -o nounset
 set -o pipefail
 
 BASE_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-CONTROL_GENERATOR="${BASE_DIR}/make-deb-control-file.pl"
+CONTROL_GENERATOR="${BASE_DIR}/tool/make-deb-control-file.pl"
 OUT_DIR="${BASE_DIR}/out"
 MAINTAINER='anon <anon@localhost>'
 
