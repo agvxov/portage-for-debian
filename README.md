@@ -1,5 +1,12 @@
 # Portage on Debian
 
+This project is a ready made pipeline of Portage packages to Apt packages.
+You can use it to easily get access to packages in Gentoo Overlays on Debian/Ubuntu.
+
+You will have to set it up on a Debian derivative,
+which will be responsible for compilling,
+repackaging and distribution.
+
 ## Layout
 
 ```
