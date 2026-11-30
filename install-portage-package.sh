@@ -1,81 +1,138 @@
 #!/bin/bash
-# Atom validation is delegated to emerge so its standard suggestions are shown.
+# Atom validation is delegated to Portage so standard atom syntax is supported.
 set -o errexit
 set -o nounset
 set -o pipefail
 
-# Script location defines the repository root
-BASE_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-PORTAGE_DIR="${BASE_DIR}/portage"
-export VIRTUAL_ENV="${PORTAGE_DIR}/venv"
-export PATH="${VIRTUAL_ENV}/bin:${PORTAGE_DIR}/source/bin:${PATH}"
+base_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+portage_dir="${base_dir}/portage"
+export VIRTUAL_ENV="${portage_dir}/venv"
+export PATH="${VIRTUAL_ENV}/bin:${portage_dir}/source/bin:${PATH}"
 
-print_help() {
-    echo "Usage: $(basename -- "$0") <category/package>"
-    echo ""
-    echo "Compiles and merges a Portage package into an isolated prefix directory."
-    echo ""
-    echo "Arguments:"
-    echo "  <category/package>  Atom identifier in the Gentoo repository (e.g. app-text/tree)"
-    echo ""
-    echo "Options:"
-    echo "  --help, -h          Display this diagnostic message and exit"
+usage() {
+    printf 'Usage: %s [options] <atom>\n' "$(basename -- "$0")"
+    printf '\nCompiles and stages a Portage package into an isolated root directory under out/.\n'
+    printf '\nArguments:\n'
+    printf '  <atom>        Portage package atom (e.g. app-text/tree or =app-text/tree-2.2.1::overlay)\n'
+    printf '\nOptions:\n'
+    printf '  --no-sync     Skip initial Gentoo repository bootstrap sync check\n'
+    printf '  -h, --help    Show this help message and exit\n'
 }
 
-# Assert argument count and handle help flags
-if [[ $# -ne 1 || "$1" == "--help" || "$1" == "-h" ]]; then
-    print_help
-    [[ $# -eq 1 && ("$1" == "--help" || "$1" == "-h") ]] && exit 0
+skip_sync=0
+package_atom=''
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        --no-sync)
+            skip_sync=1
+            shift
+            ;;
+        --)
+            shift
+            if [[ $# -gt 0 && -z "${package_atom}" ]]; then
+                package_atom="$1"
+                shift
+            fi
+            if [[ $# -gt 0 ]]; then
+                usage >&2
+                exit 1
+            fi
+            ;;
+        -*)
+            printf 'Unknown option: %s\n\n' "$1" >&2
+            usage >&2
+            exit 1
+            ;;
+        *)
+            if [[ -n "${package_atom}" ]]; then
+                usage >&2
+                exit 1
+            fi
+            package_atom="$1"
+            shift
+            ;;
+    esac
+done
+
+if [[ -z "${package_atom}" ]]; then
+    usage >&2
     exit 1
 fi
-
-PACKAGE="$1"
-TARGET_DIR="${BASE_DIR}/out/${PACKAGE}"
-REPO_DIR="${PORTAGE_DIR}/var/db/repos/gentoo"
-SYNC_PENDING="${PORTAGE_DIR}/var/db/repos/.gentoo-sync-pending"
-KEY_FILE="${PORTAGE_DIR}/var/cache/gentoo-service-keys.gpg"
-GIT_CONFIG_INDEX="${GIT_CONFIG_COUNT:-0}"
-export "GIT_CONFIG_KEY_${GIT_CONFIG_INDEX}=safe.directory"
-export "GIT_CONFIG_VALUE_${GIT_CONFIG_INDEX}=${REPO_DIR}"
-export GIT_CONFIG_COUNT="$((GIT_CONFIG_INDEX + 1))"
 
 if [[ ! -x "${VIRTUAL_ENV}/bin/python" ]]; then
     python3 -m venv "${VIRTUAL_ENV}"
 fi
 if [[ ! -e "${VIRTUAL_ENV}/bin/gtar" ]]; then
-    perl "${BASE_DIR}/tool/alias-symlinker.pl" "${VIRTUAL_ENV}/bin"
+    perl "${base_dir}/tool/alias-symlinker.pl" "${VIRTUAL_ENV}/bin"
 fi
 
-export PORTAGE_CONFIGROOT="${PORTAGE_DIR}"
-export PORTAGE_OVERRIDE_EPREFIX="${PORTAGE_DIR}"
-if [[ ! -d "${REPO_DIR}" || -e "${SYNC_PENDING}" ]]; then
-    if [[ -d "${REPO_DIR}/.git" ]]; then
-        REPO_STATUS="$(git -C "${REPO_DIR}" status --porcelain --untracked-files=normal --ignored)"
-        if [[ -n "${REPO_STATUS}" ]]; then
-            printf 'Cannot retry sync: %s has local changes.\n' "${REPO_DIR}" >&2
+if ! package_cp="$("${VIRTUAL_ENV}/bin/python" -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+from portage.dep import Atom
+from portage.exception import InvalidAtom
+try:
+    atom = Atom(sys.argv[2], allow_repo=True)
+except InvalidAtom:
+    sys.exit(1)
+print(atom.cp)
+' "${portage_dir}/source/lib" "${package_atom}")"; then
+    printf 'Invalid Portage package atom: %s\n' "${package_atom}" >&2
+    exit 1
+fi
+
+if [[ ! "${package_cp}" =~ ^[A-Za-z0-9+_.-]+/[A-Za-z0-9+_-]+$ ]]; then
+    printf 'Resolved category/package path is unsafe: %s\n' "${package_cp}" >&2
+    exit 1
+fi
+
+target_dir="${base_dir}/out/${package_cp}"
+repo_dir="${portage_dir}/var/db/repos/gentoo"
+sync_pending="${portage_dir}/var/db/repos/.gentoo-sync-pending"
+key_file="${portage_dir}/var/cache/gentoo-service-keys.gpg"
+
+mkdir --parents -- "${portage_dir}/etc"
+touch -- "${portage_dir}/etc/gitconfig"
+export GIT_CONFIG_SYSTEM="${portage_dir}/etc/gitconfig"
+export PORTAGE_CONFIGROOT="${portage_dir}"
+export PORTAGE_OVERRIDE_EPREFIX="${portage_dir}"
+
+if [[ "${skip_sync}" -eq 0 && ( ! -d "${repo_dir}" || -e "${sync_pending}" ) ]]; then
+    if [[ -d "${repo_dir}/.git" ]]; then
+        repo_status="$(git -C "${repo_dir}" status --porcelain --untracked-files=normal --ignored)"
+        if [[ -n "${repo_status}" ]]; then
+            printf 'Cannot retry sync: %s has local changes.\n' "${repo_dir}" >&2
             exit 1
         fi
     fi
-    mkdir --parents "$(dirname -- "${SYNC_PENDING}")" "$(dirname -- "${KEY_FILE}")"
-    touch -- "${SYNC_PENDING}"
+    mkdir --parents -- "$(dirname -- "${sync_pending}")" "$(dirname -- "${key_file}")"
+    touch -- "${sync_pending}"
     if ! "${VIRTUAL_ENV}/bin/python" -c 'import gemato.openpgp' 2>/dev/null; then
         "${VIRTUAL_ENV}/bin/python" -m pip install 'gemato>=14.5'
     fi
-    if [[ ! -f "${KEY_FILE}" ]]; then
-        curl --fail --location --output "${KEY_FILE}.tmp" https://qa-reports.gentoo.org/output/service-keys.gpg
-        mv -- "${KEY_FILE}.tmp" "${KEY_FILE}"
+    if [[ ! -f "${key_file}" ]]; then
+        curl --fail --location --output "${key_file}.tmp" https://qa-reports.gentoo.org/output/service-keys.gpg
+        mv --force -- "${key_file}.tmp" "${key_file}"
     fi
     emerge --sync gentoo
-    rm -- "${SYNC_PENDING}"
+    rm --force -- "${sync_pending}"
 fi
-emerge --pretend --verbose -- "${PACKAGE}"
 
-# Handle arbitrary category slashes (e.g., app-text/tree) by creating parent hierarchy
-mkdir --parents "${TARGET_DIR}"
+# Clean staging root so VDB and payload reflect only this single build
+rm --recursive --force -- "${target_dir}"
+mkdir --parents -- "${target_dir}"
 
-# Export environment constants for isolated execution
-# Note: Using absolute paths avoids directory-shift faults during ebuild phases
-export PORTAGE_OVERRIDE_EPREFIX="${TARGET_DIR}"
-
-# Execute package emergence
-emerge --verbose -- "${PACKAGE}"
+# Build for Debian's / prefix while staging merged files into target_dir
+emerge \
+    --prefix=/ \
+    --root="${target_dir}" \
+    --config-root="${portage_dir}" \
+    --package-moves=n \
+    --nodeps \
+    --oneshot \
+    --verbose \
+    -- "${package_atom}"

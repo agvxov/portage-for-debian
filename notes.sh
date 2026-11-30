@@ -2,12 +2,12 @@
 
 # ---
 
-export PORTAGE_CONFIGROOT=/home/anon/Swap/my-notes/portage-on-debian/portage
+export PORTAGE_CONFIGROOT="${PWD}/portage"
 
 # ---
 
-set -gx PORTAGE_OVERRIDE_EPREFIX "/home/anon/Swap/my-notes/portage-on-debian/portage/"
-ln -sfn /home/anon/Swap/my-notes/portage-on-debian/portage/venv/share /home/anon/Swap/my-notes/portage-on-debian/portage/share
+set -gx PORTAGE_OVERRIDE_EPREFIX "${PWD}/portage/"
+ln -sfn "${PWD}/portage/venv/share" "${PWD}/portage/share"
 
 # ---
 
@@ -26,9 +26,9 @@ fpm \
 
 # ---
 
-gpg --armor --export "david.kovacs.ext@siemens.com" > repo-signing-key.pub
+gpg --armor --export "portage@localhost" > repo-signing-key.pub
 gpg --dearmor --output /etc/apt/keyrings/custom-repo.gpg repo-signing-key.pub
 
-aptly repo create --comment="Custom software distribution pool" --component="main" --distribution="resolute" my-repo
-aptly publish repo --gpg-key="david.kovacs.ext@siemens.com" --distribution="resolute" my-repo
-aptly -config="./aptly.conf" repo create --comment="Custom software distribution pool" --component="main" --distribution="resolute" my-repo
+aptly repo create --comment="Custom software distribution pool" --component="main" --distribution="portage" portage
+aptly publish repo --gpg-key="portage@localhost" --distribution="portage" portage
+aptly -config="./aptly.conf" repo create --comment="Custom software distribution pool" --component="main" --distribution="portage" portage

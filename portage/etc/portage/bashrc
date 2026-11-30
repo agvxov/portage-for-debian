@@ -1,0 +1,3 @@
+# Ensure ebuild phases resolve host headers, libraries, and user databases
+# against the Debian root filesystem rather than the isolated Portage prefix.
+ESYSROOT="/"

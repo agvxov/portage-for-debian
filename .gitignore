@@ -5,7 +5,9 @@
 /.env/
 /portage/etc/csh.env
 /portage/etc/environment.d/
+/portage/etc/gitconfig
 /portage/tmp/
+__pycache__/
 out/
 /portage/usr/*
 !/portage/usr/.gitkeep

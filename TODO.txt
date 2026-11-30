@@ -1,0 +1,4 @@
+* notes.sh must be nuked from orbit
+* the machine god overwrite some of your hand crafted documentation
+* verify the documents
+* make overlay config persistent with an ini file

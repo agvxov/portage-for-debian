@@ -48,6 +48,13 @@ else
 fi
 chmod 600 -- "$GPG_CONFIG"
 
+PUBLIC_DIR="${PROJECT_DIR}/aptly/public"
+mkdir --parents -- "$PUBLIC_DIR"
+chmod 755 -- "${PROJECT_DIR}/aptly" "$PUBLIC_DIR"
+gpg --batch --yes --output "${PUBLIC_DIR}/repo-signing-key.gpg" --export "$SIGNING_FINGERPRINT"
+gpg --batch --yes --armor --output "${PUBLIC_DIR}/repo-signing-key.asc" --export "$SIGNING_FINGERPRINT"
+chmod 644 -- "${PUBLIC_DIR}/repo-signing-key.gpg" "${PUBLIC_DIR}/repo-signing-key.asc"
+
 if aptly -config "$APTLY_CONFIG" repo show "$REPOSITORY_NAME" >/dev/null 2>&1; then
     printf 'Aptly repository already exists: %s\n' "$REPOSITORY_NAME"
     exit 0
