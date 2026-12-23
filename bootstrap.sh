@@ -21,7 +21,20 @@ if [[ $# -gt 0 ]]; then
     exit 1
 fi
 
+if [[ "${EUID}" -ne 0 ]]; then
+    printf '%s: must be run as root\n' "$(basename -- "$0")" >&2
+    exit 1
+fi
+
 cd -- "${base_dir}"
+
+if ! getent group portage >/dev/null; then
+    groupadd --system --gid 250 portage
+fi
+
+if ! getent passwd portage >/dev/null; then
+    useradd --system --uid 250 --gid 250 --home-dir /var/tmp/portage --shell /bin/false portage
+fi
 
 "${base_dir}/tool/apt-install.sh"
 "${base_dir}/tool/gem-install.sh"
