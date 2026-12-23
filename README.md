@@ -26,7 +26,7 @@ Alternatively,
 for a personal-only deployment,
 you would perform these steps on the same machine where you want to install Portage packages.
 
-> [!NOTE]
+> [!TIP]
 > If you have trouble, you can find extra help under `documentation/troubleshooting.md`.
 
 ### 1. Bootstrap
