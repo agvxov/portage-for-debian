@@ -58,12 +58,12 @@ To mirror another overlay,
 you have to edit `portage/etc/portage/repos.conf/overlay.conf`,
 with something resembling the following:
 ```sh
+[my-overlay]
 auto-sync = yes
 sync-type = git
 sync-uri = https://example.com/your-overlay.git
 sync-git-clone-extra-opts = --depth=1
 ```
-XXX ^^^^ something missing i bet
 
 ### 3. Routine Admin Workflow
 
