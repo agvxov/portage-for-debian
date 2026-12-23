@@ -27,6 +27,8 @@ cd -- "${base_dir}"
 "${base_dir}/tool/gem-install.sh"
 "${base_dir}/tool/init-aptly.sh"
 
+cp --archive --no-clobber -- "${base_dir}/tool/portage-default/." "${base_dir}/portage/"
+
 if [[ ! -d "${base_dir}/portage/source" ]]; then
     mkdir --parents -- "${base_dir}/portage"
     git clone --depth 1 https://github.com/gentoo/portage.git "${base_dir}/portage/source"
