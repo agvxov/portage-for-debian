@@ -28,6 +28,7 @@ Individual pipeline stages can also be invoked manually:
 
 ```
 /
+├── .env                                                      : keys used for your aptly instance
 ├── bootstrap.sh                                              : initialize everything required; sudo might be needed
 ├── update-packages.sh                                        : scoop portage into apt in one step
 ├── install-portage-package.sh                                : compile a Portage atom into out/<category>/<pkg>
