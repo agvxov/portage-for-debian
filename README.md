@@ -26,6 +26,9 @@ Alternatively,
 for a personal-only deployment,
 you would perform these steps on the same machine where you want to install Portage packages.
 
+> [!NOTE]
+> If you have trouble, you can find extra help under `documentation/troubleshooting.md`.
+
 ### 1. Bootstrap
 
 Environment setup is streamlined in one script (you'll need root):
