@@ -1,95 +1,110 @@
-# Portage on Debian
+# Portage for Debian
 
 This project is a ready made pipeline of Portage packages to Apt packages.
 You can use it to easily get access to packages in Gentoo Overlays on Debian/Ubuntu.
 
 You will have to set it up on a Debian derivative,
-which will be responsible for compilling,
+which will be responsible for compiling,
 repackaging and distribution.
 
-## Layout
+---
 
-```
-/
-├── bootstrap.sh                                              : initialize everything required; sudo might be needed
-├── update-packages.sh                                        : scoop portage into apt in one step
-├── install-portage-package.sh                                : compile a Portage atom into out/<category>/<pkg>
-├── convert-portage-package-installation-to-debian-package.sh : convert a staged VDB into a .deb under out/PACKAGE/
-├── add-debian-package-to-aptly.sh                            : publish packages with Aptly
-├── lighttpd.conf                                             : server config for Aptly
-├── aptly/                                                    : Aptly artifacts
-├── out/                                                      : project specific artifacts
-├── portage/                                                  : isolated Portage instance
-└── tool/                                                     : internal helpers
-```
+> [!TIP]
+> In-dept technical discussion can be found at `documentation/dev-notes.md`.
+> This file is to make you hit the ground running.
 
-## 1. Bootstrap
+---
 
-Run once on a Debian/Ubuntu build host:
+## Server-side Usage
+
+Perform the following steps on a Debian/Ubuntu machine that you plan to
+distribute your packages from.
+
+Debian old stable is recommended for maximum binary compatibility.
+
+Alternatively,
+for a personal-only deployment,
+you would perform these steps on the same machine where you want to install Portage packages.
+
+### 1. Bootstrap
+
+Environment setup is streamlined in one script (you'll need root):
 
 ```sh
 ./bootstrap.sh
 ```
 
-## 2. Configure Your Overlay
+> [!NOTE]
+> This covers everything from required system packages,
+> go getting yourself a copy of Portage.
 
-Overlay configuration lives in `portage/etc/portage/repos.conf/overlay.conf`:
+### 2. Configure Your Overlay
 
-* **Local overlay (default):** place ebuilds under `portage/var/db/repos/overlay/<category>/<pn>/`.
-* **Remote Git overlay:** set `auto-sync = yes`, `sync-type = git`, and `sync-uri = <git-url>` in `portage/etc/portage/repos.conf/overlay.conf` (ensure the section header matches the overlay's `profiles/repo_name`).
+The repo directory `portage/` serves as the system root for your copy of portage.
+You can configure it exactly as you would under Gentoo.
+For example,
+adjust compiler flags or `USE` flags in `portage/etc/portage/make.conf` as desired.
 
-Adjust compiler flags or `USE` flags in `portage/etc/portage/make.conf` as needed.
+You could add a package directly,
+by placing it under `portage/var/db/repos/overlay/<category>/<pn>/`.
 
-## 3. Routine Admin Workflow
+The recommended way to add packages,
+is to mirror another overlay.
+If you want to have your own overlay,
+you are highly advised to manage it separately
+and use this project only as a `.deb` translation layer.
 
-Run a single command to synchronize the overlay,
-compile **only** new or modified packages,
-convert them to `.deb`, and publish them in one signed Aptly batch:
+To mirror another overlay,
+you have to edit `portage/etc/portage/repos.conf/overlay.conf`,
+with something resembling the following:
+```sh
+auto-sync = yes
+sync-type = git
+sync-uri = https://example.com/your-overlay.git
+sync-git-clone-extra-opts = --depth=1
+```
+XXX ^^^^ something missing i bet
 
+### 3. Routine Admin Workflow
+
+Hopefully this is the one command you will ever need:
 ```sh
 ./update-packages.sh
 ```
 
-How incremental detection works:
-* Resolves the highest visible `CPV` per `SLOT` in the configured overlay.
-* Hashes the `.ebuild`, `files/*` patches, referenced `Manifest` `DIST` entries, inherited overlay eclasses, and effective per-package compiler/`USE` flags.
-* Cross-checks Aptly and `aptly/build-state.tsv`:
-  * **Unchanged & already published:** skipped with zero compilation or GPG work.
-  * **New package or version bump (`-rN` / upstream):** built with iteration `1` (`<pv>-r<pr>.1`).
-  * **In-place overlay/config edit without version bump:** rebuilt with incremented iteration (`<pv>-r<pr>.<k+1>`) so `apt upgrade` picks up the new binary cleanly.
+This synchronizes,
+complies new or modified packages,
+converts them to `.deb`,
+and signs and publishes them.
 
-Useful flags:
-* `./update-packages.sh --dry-run` — preview planned builds vs skipped packages.
-* `./update-packages.sh --no-sync` — skip remote overlay sync.
-* `./update-packages.sh --sync-gentoo` — also sync the base `gentoo` tree.
-* `./update-packages.sh --force-rebuild` — force rebuild and iteration bump for all visible overlay packages.
+### 4. Server configuration 
 
-## 4. Serving & Client Configuration
+Serve `aptly/public/` over HTTP from the project root.
 
-Serve `aptly/public/` over HTTP from the project root:
-
+We recommend Lighttpd,
+and the repo contains a default configuration that will work:
 ```sh
 sudo lighttpd -D -f lighttpd.conf
 ```
 
-On client Debian/Ubuntu machines:
+---
+
+## Client-side Usage
+
+Take the machine you want to install your packages on;
+Debian, Ubuntu, Mint, Kali, whatever.
+Anything Debian based will most likely work,
+as long as the server and the client are from the same millennia and architecture.
+
+The task is identical to adding any other Debian repository:
 
 ```sh
-curl --fail --silent --show-error --location http://<repo-host>/repo-signing-key.gpg \
+REPO_HOST="YOU-REPO-DOMAIN-OR-IP"
+curl --fail --silent --show-error --location http://${REPO_HOST}/repo-signing-key.gpg \
   | sudo tee /etc/apt/keyrings/portage-overlay.gpg >/dev/null
 
-echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/portage-overlay.gpg] http://<repo-host>/ portage main" \
+echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/portage-overlay.gpg] http://${REPO_HOST}/ portage main" \
   | sudo tee /etc/apt/sources.list.d/portage-overlay.list >/dev/null
 
 sudo apt update
-```
-
-## Low-Level Plumbing Commands
-
-Individual pipeline stages can also be invoked manually:
-
-```sh
-./install-portage-package.sh <category/package>
-./convert-portage-package-installation-to-debian-package.sh out/<category>/<package>
-./add-debian-package-to-aptly.sh out/PACKAGE/<deb-file>.deb
 ```
