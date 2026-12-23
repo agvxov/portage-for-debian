@@ -102,7 +102,7 @@ as long as the server and the client are from the same millennia and architectur
 The task is identical to adding any other Debian repository:
 
 ```sh
-REPO_HOST="YOU-REPO-DOMAIN-OR-IP"
+REPO_HOST="YOUR-REPO-DOMAIN-OR-IP"
 curl --fail --silent --show-error --location http://${REPO_HOST}/repo-signing-key.gpg \
   | sudo tee /etc/apt/keyrings/portage-overlay.gpg >/dev/null
 
