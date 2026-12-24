@@ -1,5 +1,5 @@
 #!/bin/sh
-sudo apt install \
+apt install \
     build-essential \
     curl \
     dpkg-dev \
