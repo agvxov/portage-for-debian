@@ -10,6 +10,11 @@ staging_base_dir="${base_dir}/out"
 deb_output_dir="${base_dir}/out/PACKAGE"
 maintainer='anon <anon@localhost>'
 
+fail_step() {
+	printf '[FAIL] convert step "%s" failed (exit %s)\n' "$1" "$2" >&2
+	exit "$2"
+}
+
 usage() {
 	printf 'Usage: %s [options] <portage-output-path>\n' "$(basename -- "$0")"
 	printf '\nConvert a staged Portage installation into a Debian package.\n'
@@ -109,7 +114,8 @@ if ! command -v fpm >/dev/null 2>&1; then
 	exit 1
 fi
 
-control_output="$(perl "${control_generator}" --iteration "${iteration}" "${package_dir}")"
+control_output="$(perl "${control_generator}" --iteration "${iteration}" "${package_dir}")" \
+    || fail_step 'generate control metadata' "$?"
 
 package_name=''
 version=''
@@ -140,7 +146,8 @@ cleanup_payload() {
 }
 trap cleanup_payload EXIT
 
-perl "${contents_stager}" "${package_dir}" "${clean_payload_dir}"
+perl "${contents_stager}" "${package_dir}" "${clean_payload_dir}" \
+    || fail_step 'stage payload from VDB CONTENTS' "$?"
 
 package_file="${deb_output_dir}/${package_name}_${version}_${architecture}.deb"
 
@@ -163,6 +170,6 @@ if [[ -n "${homepage}" ]]; then
 	fpm_args+=( --url "${homepage}" )
 fi
 
-fpm "${fpm_args[@]}" .
+fpm "${fpm_args[@]}" . || fail_step 'build .deb with fpm' "$?"
 
 printf 'Created Debian package: %s\n' "${package_file}"

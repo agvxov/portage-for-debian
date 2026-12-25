@@ -102,6 +102,24 @@ if ! flock --nonblock 9; then
     exit 1
 fi
 
+run_stage() {
+    # run_stage <log-file> <stage-name> <command> [args...]
+    # Streams output to the terminal and appends it to the log. Returns the command's status.
+    local log_file="$1" stage_name="$2"
+    shift 2
+    printf '\n--- stage: %s ---\n' "${stage_name}" | tee -a -- "${log_file}"
+    "$@" 2>&1 | tee -a -- "${log_file}"
+}
+
+report_failure() {
+    # report_failure <cpv> <repo> <stage-name> <log-file>
+    local cpv="$1" repo_name="$2" stage_name="$3" log_file="$4"
+    printf '[FAIL] %s::%s: stage "%s" failed\n' "${cpv}" "${repo_name}" "${stage_name}" >&2
+    printf '       full log: %s\n' "${log_file}" >&2
+    printf '       last lines:\n' >&2
+    tail --lines=15 -- "${log_file}" | sed 's/^/         | /' >&2
+}
+
 install_deb_packages() {
     local -a specs=("$@")
 
@@ -233,6 +251,8 @@ trap cleanup_temp_files EXIT
 declare -a built_deb_files=()
 declare -a built_specs=()
 declare -a failed_atoms=()
+log_dir="${base_dir}/out/logs"
+mkdir --parents -- "${log_dir}"
 
 for queue_item in "${build_queue[@]}"; do
     IFS=$'\t' read -r cpv slot repo_name deb_package deb_version deb_arch iteration fingerprint reason <<< "${queue_item}"
@@ -250,9 +270,18 @@ print(cpv_getkey(sys.argv[2]))
     printf '\n=== Building %s::%s (iteration %s, reason: %s) ===\n' \
         "${cpv}" "${repo_name}" "${iteration}" "${reason}"
 
-    if "${install_script}" --no-sync "=${cpv}::${repo_name}" \
-        && "${convert_script}" --iteration "${iteration}" "out/${package_cp}" \
-        && [[ -f "${expected_deb}" ]]; then
+    log_file="${log_dir}/${cpv//\//_}.log"
+    : > "${log_file}"
+    failed_stage=''
+    if ! run_stage "${log_file}" 'build (emerge)' "${install_script}" --no-sync "=${cpv}::${repo_name}"; then
+        failed_stage='build (emerge)'
+    elif ! run_stage "${log_file}" 'convert' "${convert_script}" --iteration "${iteration}" "out/${package_cp}"; then
+        failed_stage='convert'
+    elif [[ ! -f "${expected_deb}" ]]; then
+        failed_stage='convert (no .deb produced)'
+    fi
+
+    if [[ -z "${failed_stage}" ]]; then
         built_deb_files+=("${expected_deb}")
         built_specs+=("${deb_package}=${deb_version}")
         printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
@@ -260,19 +289,27 @@ print(cpv_getkey(sys.argv[2]))
             >> "${completed_entries_file}"
         rm --recursive --force -- "${staging_dir}"
     else
-        printf '[FAIL] Build or conversion failed for %s::%s\n' "${cpv}" "${repo_name}" >&2
-        failed_atoms+=("${cpv}::${repo_name}")
+        report_failure "${cpv}" "${repo_name}" "${failed_stage}" "${log_file}"
+        failed_atoms+=("${cpv}::${repo_name} (stage: ${failed_stage}, log: ${log_file})")
     fi
 done
 
 if [[ ${#built_deb_files[@]} -gt 0 ]]; then
     printf '\n=== Publishing %d Debian package(s) to Aptly ===\n' "${#built_deb_files[@]}"
-    "${publish_script}" "${built_deb_files[@]}"
-    "${venv_dir}/bin/python" "${planner_script}" \
-        --state-file "${state_file}" \
-        --record-state \
-        --entries-file "${completed_entries_file}"
-    install_deb_packages "${skip_specs[@]}" "${built_specs[@]}"
+    publish_log="${log_dir}/publish.log"
+    : > "${publish_log}"
+    if run_stage "${publish_log}" 'publish (aptly)' "${publish_script}" "${built_deb_files[@]}"; then
+        "${venv_dir}/bin/python" "${planner_script}" \
+            --state-file "${state_file}" \
+            --record-state \
+            --entries-file "${completed_entries_file}"
+        install_deb_packages "${skip_specs[@]}" "${built_specs[@]}"
+    else
+        printf '[FAIL] publish stage failed; %d built package(s) were not recorded as published.\n' \
+            "${#built_deb_files[@]}" >&2
+        printf '       full log: %s\n' "${publish_log}" >&2
+        failed_atoms+=("publish (aptly) for ${#built_deb_files[@]} package(s) (stage: publish, log: ${publish_log})")
+    fi
 fi
 
 printf '\nSummary for overlay '\''%s'\'': %d examined, %d published, %d up-to-date, %d failed.\n' \
