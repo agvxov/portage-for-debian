@@ -10,6 +10,7 @@ apt install \
     libpath-tiny-perl \
     python3 \
     python3-dotenv \
+    python3-pip \
     python3-venv \
     ruby \
     ruby-dev \
