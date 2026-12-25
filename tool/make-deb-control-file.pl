@@ -92,7 +92,7 @@ sub target_package_info ($target_path_raw) {
 
 sub read_package_field ($package_entry, $field) {
     my $field_file = $package_entry->child($field);
-    return unless $field_file->is_file;
+    return undef unless $field_file->is_file;
 
     my $value = read_file($field_file->stringify);
     $value =~ s/\s+\z//;
