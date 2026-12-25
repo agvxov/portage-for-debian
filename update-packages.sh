@@ -102,6 +102,27 @@ if ! flock --nonblock 9; then
     exit 1
 fi
 
+install_deb_packages() {
+    local -a specs=("$@")
+
+    if [[ "${dry_run}" -eq 1 || ${#specs[@]} -eq 0 ]]; then
+        return 0
+    fi
+    if [[ "${EUID}" -ne 0 ]]; then
+        printf '[WARN] Not root; skipping host install of: %s\n' "${specs[*]}" >&2
+        return 0
+    fi
+
+    printf '\n=== Installing %d package(s) on host ===\n' "${#specs[@]}"
+    if ! apt-get update -qq; then
+        printf '[WARN] apt-get update failed; host install skipped.\n' >&2
+        return 0
+    fi
+    if ! DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${specs[@]}"; then
+        printf '[WARN] apt-get install failed for: %s\n' "${specs[*]}" >&2
+    fi
+}
+
 ensure_gentoo_repository() {
     local gentoo_dir="${portage_dir}/var/db/repos/gentoo"
     local sync_pending="${portage_dir}/var/db/repos/.gentoo-sync-pending"
@@ -169,6 +190,7 @@ plan_output="$("${venv_dir}/bin/python" "${planner_script}" "${plan_args[@]}")"
 examined_count=0
 skip_count=0
 declare -a build_queue=()
+declare -a skip_specs=()
 
 if [[ -n "${plan_output}" ]]; then
     while IFS=$'\t' read -r action cpv slot repo_name deb_package deb_version deb_arch iteration fingerprint reason; do
@@ -176,6 +198,7 @@ if [[ -n "${plan_output}" ]]; then
         examined_count=$((examined_count + 1))
         if [[ "${action}" == 'skip' ]]; then
             skip_count=$((skip_count + 1))
+            skip_specs+=("${deb_package}=${deb_version}")
             printf '[SKIP] %s::%s -> %s_%s_%s.deb (%s)\n' \
                 "${cpv}" "${repo_name}" "${deb_package}" "${deb_version}" "${deb_arch}" "${reason}"
         elif [[ "${action}" == 'build' ]]; then
@@ -189,6 +212,7 @@ fi
 if [[ ${#build_queue[@]} -eq 0 ]]; then
     printf 'Overlay '\''%s'\'': %d examined, %d up-to-date, 0 to build.\n' \
         "${resolved_overlay_name}" "${examined_count}" "${skip_count}"
+    install_deb_packages "${skip_specs[@]}"
     exit 0
 fi
 
@@ -198,6 +222,8 @@ if [[ "${dry_run}" -eq 1 ]]; then
     exit 0
 fi
 
+install_deb_packages "${skip_specs[@]}"
+
 completed_entries_file="$(mktemp --tmpdir="${portage_dir}/var/tmp" .completed-builds-XXXXXX)"
 cleanup_temp_files() {
     rm --force -- "${completed_entries_file}"
@@ -205,6 +231,7 @@ cleanup_temp_files() {
 trap cleanup_temp_files EXIT
 
 declare -a built_deb_files=()
+declare -a built_specs=()
 declare -a failed_atoms=()
 
 for queue_item in "${build_queue[@]}"; do
@@ -227,6 +254,7 @@ print(cpv_getkey(sys.argv[2]))
         && "${convert_script}" --iteration "${iteration}" "out/${package_cp}" \
         && [[ -f "${expected_deb}" ]]; then
         built_deb_files+=("${expected_deb}")
+        built_specs+=("${deb_package}=${deb_version}")
         printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
             "${deb_package}" "${deb_version}" "${deb_arch}" "${cpv}" "${slot}" "${fingerprint}" \
             >> "${completed_entries_file}"
@@ -244,6 +272,7 @@ if [[ ${#built_deb_files[@]} -gt 0 ]]; then
         --state-file "${state_file}" \
         --record-state \
         --entries-file "${completed_entries_file}"
+    install_deb_packages "${skip_specs[@]}" "${built_specs[@]}"
 fi
 
 printf '\nSummary for overlay '\''%s'\'': %d examined, %d published, %d up-to-date, %d failed.\n' \

@@ -39,6 +39,7 @@ fi
 "${base_dir}/tool/apt-install.sh"
 "${base_dir}/tool/gem-install.sh"
 "${base_dir}/tool/init-aptly.sh"
+"${base_dir}/tool/register-apt-source.sh"
 
 cp --archive --no-clobber -- "${base_dir}/tool/portage-default/." "${base_dir}/portage/"
 

@@ -20,7 +20,9 @@ repackaging and distribution.
 Perform the following steps on a Debian/Ubuntu machine that you plan to
 distribute your packages from.
 
-Debian old stable is recommended for maximum binary compatibility.
+The older the server, the better the binary compatibility.
+The older the server, the more painful to get things to compile in the first place.
+Choose your poison.
 
 Alternatively,
 for a personal-only deployment,
@@ -40,6 +42,10 @@ Environment setup is streamlined in one script (you'll need root):
 > [!NOTE]
 > This covers everything from required system packages,
 > go getting yourself a copy of Portage.
+
+> [!WARNING]
+> If you move the project directory after the bootstrap,
+> that will likely blow your shit smooth off.
 
 ### 2. Configure Your Overlay
 

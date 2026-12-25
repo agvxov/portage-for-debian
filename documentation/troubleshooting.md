@@ -39,3 +39,39 @@ done
 git -C "$repo" checkout "$pick"
 git -C "$repo" describe --tags
 ```
+
+---
+
+#### EAPI errors
+
+As mentioned Portage takes advantage of new Bash features
+and *some* of that is encoded in the EAPI version.
+
+You either accept that bleeding edge ebuilds won't process at all,
+or you get yourself a newer Bash.
+
+Bash is by and large backwards compatible and nothing is linking to it,
+therefor it is safe and the easiest to replace the system installation
+with a newer version.
+
+---
+
+#### GCC old
+
+Take my example, I tried compiling C23 code on Debian Trixie,
+which came with GCC 14 that only had partial support,
+but namely lacked `#embed`,
+preventing me from building.
+
+Theoretically, as long as you configure `-static-libgcc` in `make.conf`,
+you could work with a newer compiler on the old system.
+However replacing your system compiler is an infinite pain hole
+and the project currently has no support for chrooting.
+You *could* try just injecting the bloody thing in path,
+and or configuring `$CC`,
+but an ebuild is technically speaking free to do whatever the fuck it pleases.
+
+For my example, updating the system and throwing away some potential compatibility was easier
+than figuring it out and putting the compiler in the bag.
+
+---
